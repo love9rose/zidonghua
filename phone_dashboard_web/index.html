@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>yeedPhotoControl</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700;800&family=Noto+Sans+SC:wght@400;500;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="backdrop backdrop-a"></div>
+    <div class="backdrop backdrop-b"></div>
+    <main class="shell">
+      <section class="hero">
+        <div class="eyebrow">本地设备总控台</div>
+        <h1>yeedPhotoControl</h1>
+        <p class="hero-copy">
+          统一管理你已经配好的抖音、小红书、快手与投屏工具，连接手机后直接点按钮即可运行。
+        </p>
+        <div id="action-banner" class="action-banner hidden"></div>
+        <div class="status-strip">
+          <div class="status-card">
+            <span class="status-label">设备连接</span>
+            <strong id="device-count">0 台设备</strong>
+          </div>
+          <div class="status-card">
+            <span class="status-label">运行状态</span>
+            <strong id="running-count">0 个任务</strong>
+          </div>
+          <button id="refresh-button" class="ghost-button" type="button">刷新状态</button>
+        </div>
+      </section>
+
+      <section class="grid">
+        <div class="panel panel-wide">
+          <div class="panel-head">
+            <div>
+              <div class="panel-kicker">设备状态</div>
+              <h2>当前设备</h2>
+            </div>
+            <div id="adb-pill" class="pill">检测中</div>
+          </div>
+          <div id="device-list" class="device-list"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <div class="panel-kicker">安全控制</div>
+              <h2>停止控制</h2>
+            </div>
+          </div>
+          <p class="panel-copy">
+            结束当前所有手机自动化脚本。投屏窗口不会被这个按钮关闭。
+          </p>
+          <div class="stop-mode">
+            <div class="stop-mode-title">停止后处理</div>
+            <label class="stop-mode-item">
+              <input type="radio" name="stop-mode" value="stay" checked />
+              <span>仅停止脚本，不退出 App</span>
+            </label>
+            <label class="stop-mode-item">
+              <input type="radio" name="stop-mode" value="exit" />
+              <span>停止脚本并退出 App（回到桌面）</span>
+            </label>
+          </div>
+          <button id="stop-button" class="danger-button" type="button">停止所有自动化</button>
+        </div>
+      </section>
+
+      <section class="panel launcher">
+        <div class="panel-head">
+          <div>
+            <div class="panel-kicker">工具入口</div>
+            <h2>启动工具</h2>
+          </div>
+          <div class="launcher-note">可先点“参数”设置节奏，再点击“启动”</div>
+        </div>
+        <div id="tool-grid" class="tool-grid"></div>
+      </section>
+
+      <section class="grid">
+        <div class="panel panel-wide">
+          <div class="panel-head">
+            <div>
+              <div class="panel-kicker">运行进程</div>
+              <h2>运行中的脚本</h2>
+            </div>
+          </div>
+          <div id="running-list" class="running-list"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <div class="panel-kicker">操作日志</div>
+              <h2>日志</h2>
+            </div>
+          </div>
+          <div id="log" class="log"></div>
+        </div>
+      </section>
+    </main>
+    <script src="/app.js"></script>
+  </body>
+</html>

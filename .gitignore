@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+runtime_logs/
+.playwright-cli/
+
+# local test artifacts
+*.png
+*.log
