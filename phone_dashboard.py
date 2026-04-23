@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import webbrowser
 from datetime import datetime
@@ -14,7 +15,26 @@ from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent
 WEB_ROOT = ROOT / "phone_dashboard_web"
-TOOLS_ROOT = Path(os.environ.get("PHONE_TOOLS_ROOT", str(ROOT / "android_tools"))).resolve()
+
+
+def resolve_tools_root() -> Path:
+    env_path = os.environ.get("PHONE_TOOLS_ROOT", "").strip()
+    candidates: list[Path] = []
+    if env_path:
+        candidates.append(Path(env_path))
+    candidates.append(Path(r"D:\AndroidTools"))
+    candidates.append(ROOT / "android_tools")
+
+    for base in candidates:
+        if (base / "platform-tools" / "adb.exe").exists():
+            return base.resolve()
+
+    if env_path:
+        return Path(env_path).resolve()
+    return (ROOT / "android_tools").resolve()
+
+
+TOOLS_ROOT = resolve_tools_root()
 LOG_ROOT = ROOT / "runtime_logs"
 ADB = TOOLS_ROOT / "platform-tools" / "adb.exe"
 STOP_SCRIPT = TOOLS_ROOT / "stop-phone-automations.ps1"
@@ -94,6 +114,48 @@ PATTERN_TO_KEY = {
     "xiaohongshu-recommend-browse.ps1": "xhs_recommend",
     "kuaishou-auto-swipe.ps1": "kuaishou",
 }
+
+
+SEQUENCE_LOCK = threading.Lock()
+SEQUENCE_STOP_EVENT = threading.Event()
+SEQUENCE_THREAD: threading.Thread | None = None
+SEQUENCE_STATE: dict = {
+    "running": False,
+    "message": "未启动",
+    "steps": [],
+    "step_stop_mode": "exit",
+    "total_cycles": 1,
+    "completed_cycles": 0,
+    "current_cycle": 0,
+    "current_step_index": -1,
+    "current_step_label": "",
+    "started_at": "",
+    "updated_at": "",
+    "last_error": "",
+}
+
+
+def now_text() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def sequence_tools() -> list[dict]:
+    return [
+        {"key": key, "label": value["label"]}
+        for key, value in TOOLS.items()
+        if value.get("type") == "powershell"
+    ]
+
+
+def sequence_snapshot() -> dict:
+    with SEQUENCE_LOCK:
+        return json.loads(json.dumps(SEQUENCE_STATE, ensure_ascii=False))
+
+
+def update_sequence_state(**kwargs: object) -> None:
+    with SEQUENCE_LOCK:
+        SEQUENCE_STATE.update(kwargs)
+        SEQUENCE_STATE["updated_at"] = now_text()
 
 
 def json_response(handler: BaseHTTPRequestHandler, status: int, payload: dict) -> None:
@@ -244,6 +306,48 @@ def build_script_args(tool: dict, raw_options: dict | None) -> tuple[list[str], 
     return args, None
 
 
+def parse_sequence_steps(raw_steps: object) -> tuple[list[dict], str | None]:
+    if not isinstance(raw_steps, list) or not raw_steps:
+        return [], "轮播步骤不能为空。"
+
+    steps: list[dict] = []
+    for index, raw_step in enumerate(raw_steps, start=1):
+        if not isinstance(raw_step, dict):
+            return [], f"第 {index} 步格式错误。"
+
+        tool_key = str(raw_step.get("tool", "")).strip()
+        if tool_key not in TOOLS:
+            return [], f"第 {index} 步工具无效。"
+
+        tool = TOOLS[tool_key]
+        if tool.get("type") != "powershell":
+            return [], f"第 {index} 步不支持该工具。"
+
+        try:
+            minutes = int(str(raw_step.get("minutes", "")).strip())
+        except (TypeError, ValueError):
+            return [], f"第 {index} 步时长必须是数字。"
+
+        if minutes < 1 or minutes > 1440:
+            return [], f"第 {index} 步时长范围应为 1-1440 分钟。"
+
+        raw_options = raw_step.get("options")
+        _, option_error = build_script_args(tool, raw_options if isinstance(raw_options, dict) else {})
+        if option_error:
+            return [], f"第 {index} 步参数错误：{option_error}"
+
+        steps.append(
+            {
+                "tool": tool_key,
+                "label": tool["label"],
+                "minutes": minutes,
+                "options": raw_options if isinstance(raw_options, dict) else {},
+            }
+        )
+
+    return steps, None
+
+
 def start_tool(tool_key: str, raw_options: dict | None = None) -> tuple[bool, str]:
     tool = TOOLS.get(tool_key)
     if not tool:
@@ -295,6 +399,135 @@ def start_tool(tool_key: str, raw_options: dict | None = None) -> tuple[bool, st
         )
 
     return True, f"已启动：{tool['label']}，进程 PID {process.pid}。"
+
+
+def run_sequence_worker(steps: list[dict], cycles: int, step_stop_mode: str) -> None:
+    global SEQUENCE_THREAD
+
+    update_sequence_state(
+        running=True,
+        message="轮播任务已启动。",
+        steps=steps,
+        step_stop_mode=step_stop_mode,
+        total_cycles=cycles,
+        completed_cycles=0,
+        current_cycle=0,
+        current_step_index=-1,
+        current_step_label="",
+        started_at=now_text(),
+        last_error="",
+    )
+
+    try:
+        for cycle in range(1, cycles + 1):
+            if SEQUENCE_STOP_EVENT.is_set():
+                break
+
+            update_sequence_state(current_cycle=cycle, message=f"开始第 {cycle} 轮。")
+
+            for step_index, step in enumerate(steps):
+                if SEQUENCE_STOP_EVENT.is_set():
+                    break
+
+                update_sequence_state(
+                    current_step_index=step_index,
+                    current_step_label=step["label"],
+                    message=f"第 {cycle} 轮，第 {step_index + 1} 步：{step['label']}",
+                )
+
+                ok, start_message = start_tool(step["tool"], step.get("options", {}))
+                update_sequence_state(message=start_message)
+                if not ok:
+                    update_sequence_state(last_error=start_message)
+                    return
+
+                wait_seconds = step["minutes"] * 60
+                end_at = time.monotonic() + wait_seconds
+                while time.monotonic() < end_at:
+                    if SEQUENCE_STOP_EVENT.wait(timeout=1.0):
+                        break
+
+                stop_ok, stop_message = stop_automations(step_stop_mode)
+                update_sequence_state(message=stop_message)
+                if not stop_ok and not SEQUENCE_STOP_EVENT.is_set():
+                    update_sequence_state(last_error=stop_message)
+                    return
+
+                if SEQUENCE_STOP_EVENT.is_set():
+                    break
+
+            update_sequence_state(completed_cycles=cycle)
+            if SEQUENCE_STOP_EVENT.is_set():
+                break
+
+        if SEQUENCE_STOP_EVENT.is_set():
+            update_sequence_state(message="轮播任务已手动停止。")
+        elif sequence_snapshot().get("last_error"):
+            pass
+        else:
+            update_sequence_state(message="轮播任务已完成。")
+    finally:
+        update_sequence_state(
+            running=False,
+            current_cycle=0,
+            current_step_index=-1,
+            current_step_label="",
+        )
+        SEQUENCE_STOP_EVENT.clear()
+        with SEQUENCE_LOCK:
+            SEQUENCE_THREAD = None
+
+
+def start_sequence(raw_steps: object, cycles: object, step_stop_mode: str) -> tuple[bool, str]:
+    global SEQUENCE_THREAD
+
+    try:
+        cycles_value = int(str(cycles).strip())
+    except (TypeError, ValueError):
+        return False, "循环次数必须是数字。"
+
+    if cycles_value < 1 or cycles_value > 999:
+        return False, "循环次数范围应为 1-999。"
+
+    if step_stop_mode not in ("stay", "exit"):
+        return False, "每步结束方式无效。"
+
+    steps, step_error = parse_sequence_steps(raw_steps)
+    if step_error:
+        return False, step_error
+
+    if sequence_snapshot().get("running"):
+        return False, "轮播任务已在运行，请先停止。"
+
+    SEQUENCE_STOP_EVENT.clear()
+    worker = threading.Thread(
+        target=run_sequence_worker,
+        args=(steps, cycles_value, step_stop_mode),
+        daemon=True,
+        name="sequence-worker",
+    )
+    with SEQUENCE_LOCK:
+        SEQUENCE_THREAD = worker
+    worker.start()
+    return True, f"轮播任务已启动，共 {cycles_value} 轮。"
+
+
+def request_sequence_stop() -> bool:
+    running = bool(sequence_snapshot().get("running"))
+    if running:
+        SEQUENCE_STOP_EVENT.set()
+    return running
+
+
+def stop_sequence(stop_mode: str = "exit") -> tuple[bool, str]:
+    if stop_mode not in ("stay", "exit"):
+        stop_mode = "exit"
+
+    was_running = request_sequence_stop()
+    ok, message = stop_automations(stop_mode)
+    if was_running:
+        return ok, f"已发送轮播停止请求。\n{message}"
+    return ok, message
 
 
 def send_home_to_connected_devices() -> tuple[bool, str]:
@@ -354,6 +587,7 @@ def stop_automations(mode: str = "stay") -> tuple[bool, str]:
 def build_status_payload() -> dict:
     devices = get_connected_devices()
     running = get_running_automations()
+    sequence = sequence_snapshot()
     return {
         "devices": devices,
         "running": running,
@@ -366,6 +600,8 @@ def build_status_payload() -> dict:
             }
             for key, value in TOOLS.items()
         ],
+        "sequence": sequence,
+        "sequence_tools": sequence_tools(),
     }
 
 
@@ -409,7 +645,22 @@ class PhoneDashboardHandler(BaseHTTPRequestHandler):
             stop_mode = payload.get("mode", "stay") if isinstance(payload, dict) else "stay"
             if stop_mode not in ("stay", "exit"):
                 stop_mode = "stay"
+            request_sequence_stop()
             ok, message = stop_automations(stop_mode)
+            json_response(self, 200 if ok else 500, {"ok": ok, "message": message})
+            return
+
+        if parsed.path == "/api/sequence/start":
+            steps = payload.get("steps") if isinstance(payload, dict) else None
+            cycles = payload.get("cycles", 1) if isinstance(payload, dict) else 1
+            step_stop_mode = payload.get("step_stop_mode", "exit") if isinstance(payload, dict) else "exit"
+            ok, message = start_sequence(steps, cycles, step_stop_mode)
+            json_response(self, 200 if ok else 400, {"ok": ok, "message": message})
+            return
+
+        if parsed.path == "/api/sequence/stop":
+            stop_mode = payload.get("mode", "exit") if isinstance(payload, dict) else "exit"
+            ok, message = stop_sequence(stop_mode)
             json_response(self, 200 if ok else 500, {"ok": ok, "message": message})
             return
 

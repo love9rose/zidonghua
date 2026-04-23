@@ -284,6 +284,118 @@ h1 {
   margin-top: 2px;
 }
 
+.sequence-panel {
+  margin-top: 18px;
+}
+
+.sequence-controls {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.sequence-control-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: #c7d1df;
+  font-size: 0.9rem;
+}
+
+.sequence-control-item input,
+.sequence-control-item select {
+  min-height: 38px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f2f5fb;
+  padding: 0 10px;
+  font: inherit;
+}
+
+.sequence-steps {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sequence-step-row {
+  display: grid;
+  grid-template-columns: 90px 1fr 140px auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.sequence-step-order {
+  color: #dbe3f0;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.sequence-tool-select,
+.sequence-minutes {
+  min-height: 36px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f2f5fb;
+  padding: 0 10px;
+  font: inherit;
+}
+
+.sequence-control-item select:focus,
+.sequence-tool-select:focus,
+.sequence-minutes:focus {
+  outline: none;
+  border-color: rgba(93, 180, 255, 0.8);
+  box-shadow: 0 0 0 3px rgba(93, 180, 255, 0.16);
+}
+
+.sequence-control-item select option,
+.sequence-tool-select option {
+  color: #0b1323;
+  background: #f3f7ff;
+}
+
+.sequence-step-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.sequence-step-actions button {
+  min-height: 34px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #dce4ef;
+  padding: 0 10px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.sequence-actions {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: 150px 1fr 1fr;
+  gap: 10px;
+}
+
+.sequence-button {
+  min-height: 48px;
+}
+
+.sequence-status {
+  margin-top: 12px;
+  color: #b9c5d5;
+  font-size: 0.92rem;
+}
+
 .pill {
   padding: 10px 14px;
   border: 1px solid var(--line);
@@ -561,6 +673,18 @@ h1 {
 
   .tool-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sequence-controls {
+    grid-template-columns: 1fr;
+  }
+
+  .sequence-step-row {
+    grid-template-columns: 1fr;
+  }
+
+  .sequence-actions {
+    grid-template-columns: 1fr;
   }
 }
 

@@ -84,6 +84,40 @@
         <div id="tool-grid" class="tool-grid"></div>
       </section>
 
+      <section class="panel sequence-panel">
+        <div class="panel-head">
+          <div>
+            <div class="panel-kicker">轮播任务</div>
+            <h2>自动轮换</h2>
+          </div>
+          <div class="launcher-note">按顺序运行：每步到时自动停止并切到下一步</div>
+        </div>
+
+        <div class="sequence-controls">
+          <label class="sequence-control-item">
+            <span>循环次数</span>
+            <input id="sequence-cycles" type="number" min="1" max="999" step="1" value="1" />
+          </label>
+          <label class="sequence-control-item">
+            <span>每步结束后</span>
+            <select id="sequence-step-stop">
+              <option value="exit" selected>停止并退出 App（推荐）</option>
+              <option value="stay">仅停止脚本，不退出 App</option>
+            </select>
+          </label>
+        </div>
+
+        <div id="sequence-steps" class="sequence-steps"></div>
+
+        <div class="sequence-actions">
+          <button id="sequence-add-step" class="ghost-button sequence-button" type="button">新增一步</button>
+          <button id="sequence-start" class="tool-action sequence-button" type="button">启动轮播</button>
+          <button id="sequence-stop" class="danger-button sequence-button" type="button">停止轮播</button>
+        </div>
+
+        <div id="sequence-status" class="sequence-status">轮播状态：未启动</div>
+      </section>
+
       <section class="grid">
         <div class="panel panel-wide">
           <div class="panel-head">

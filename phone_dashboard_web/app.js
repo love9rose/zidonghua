@@ -10,11 +10,21 @@ const stopButton = document.querySelector("#stop-button");
 const actionBanner = document.querySelector("#action-banner");
 const stopModeInputs = document.querySelectorAll('input[name="stop-mode"]');
 
+const sequenceCyclesInput = document.querySelector("#sequence-cycles");
+const sequenceStepStopSelect = document.querySelector("#sequence-step-stop");
+const sequenceStepsContainer = document.querySelector("#sequence-steps");
+const sequenceAddStepButton = document.querySelector("#sequence-add-step");
+const sequenceStartButton = document.querySelector("#sequence-start");
+const sequenceStopButton = document.querySelector("#sequence-stop");
+const sequenceStatus = document.querySelector("#sequence-status");
+
 const state = {
   tools: [],
   runningKeys: new Set(),
   startingKeys: new Set(),
   toolNodes: new Map(),
+  sequenceTools: [],
+  sequenceRunning: false,
 };
 
 function addLog(message) {
@@ -303,8 +313,150 @@ function updateToolCard(tool) {
   nodes.stateText.innerHTML = `<span class="tool-state-dot"></span><span>${stateLabel}</span>`;
 
   nodes.button.textContent = isRunning ? "已运行" : isStarting ? "启动中..." : "启动";
-  nodes.button.disabled = isRunning || isStarting;
-  nodes.configButton.disabled = isRunning || isStarting || !(Array.isArray(tool.options) && tool.options.length > 0);
+  nodes.button.disabled = isRunning || isStarting || state.sequenceRunning;
+  nodes.configButton.disabled =
+    isRunning || isStarting || state.sequenceRunning || !(Array.isArray(tool.options) && tool.options.length > 0);
+}
+
+function createSequenceStepRow(step = {}) {
+  const row = document.createElement("div");
+  row.className = "sequence-step-row";
+
+  const order = document.createElement("div");
+  order.className = "sequence-step-order";
+
+  const toolSelect = document.createElement("select");
+  toolSelect.className = "sequence-tool-select";
+  state.sequenceTools.forEach((tool) => {
+    const option = document.createElement("option");
+    option.value = tool.key;
+    option.textContent = tool.label;
+    toolSelect.append(option);
+  });
+  const defaultTool = step.tool || state.sequenceTools[0]?.key || "";
+  toolSelect.value = defaultTool;
+
+  const minutesInput = document.createElement("input");
+  minutesInput.className = "sequence-minutes";
+  minutesInput.type = "number";
+  minutesInput.min = "1";
+  minutesInput.max = "1440";
+  minutesInput.step = "1";
+  minutesInput.value = step.minutes ?? 60;
+
+  const actions = document.createElement("div");
+  actions.className = "sequence-step-actions";
+
+  const upButton = document.createElement("button");
+  upButton.type = "button";
+  upButton.textContent = "上移";
+  upButton.addEventListener("click", () => {
+    const previous = row.previousElementSibling;
+    if (previous) {
+      sequenceStepsContainer.insertBefore(row, previous);
+      refreshSequenceOrderLabels();
+    }
+  });
+
+  const downButton = document.createElement("button");
+  downButton.type = "button";
+  downButton.textContent = "下移";
+  downButton.addEventListener("click", () => {
+    const next = row.nextElementSibling;
+    if (next) {
+      sequenceStepsContainer.insertBefore(next, row);
+      refreshSequenceOrderLabels();
+    }
+  });
+
+  const removeButton = document.createElement("button");
+  removeButton.type = "button";
+  removeButton.textContent = "删除";
+  removeButton.addEventListener("click", () => {
+    row.remove();
+    refreshSequenceOrderLabels();
+  });
+
+  actions.append(upButton, downButton, removeButton);
+  row.append(order, toolSelect, minutesInput, actions);
+  sequenceStepsContainer.append(row);
+  refreshSequenceOrderLabels();
+}
+
+function refreshSequenceOrderLabels() {
+  const rows = sequenceStepsContainer.querySelectorAll(".sequence-step-row");
+  rows.forEach((row, index) => {
+    const label = row.querySelector(".sequence-step-order");
+    if (label) {
+      label.textContent = `第 ${index + 1} 步`;
+    }
+  });
+}
+
+function ensureSequenceHasRows() {
+  if (!state.sequenceTools.length) {
+    return;
+  }
+  if (!sequenceStepsContainer.querySelector(".sequence-step-row")) {
+    createSequenceStepRow({ tool: "kuaishou", minutes: 60 });
+    createSequenceStepRow({ tool: "douyin", minutes: 60 });
+  }
+}
+
+function syncSequenceRowToolOptions() {
+  const rows = sequenceStepsContainer.querySelectorAll(".sequence-step-row");
+  rows.forEach((row) => {
+    const select = row.querySelector(".sequence-tool-select");
+    if (!select) {
+      return;
+    }
+    const currentValue = select.value;
+    select.innerHTML = "";
+    state.sequenceTools.forEach((tool) => {
+      const option = document.createElement("option");
+      option.value = tool.key;
+      option.textContent = tool.label;
+      select.append(option);
+    });
+    if ([...select.options].some((item) => item.value === currentValue)) {
+      select.value = currentValue;
+    }
+  });
+}
+
+function getSequencePayloadSteps() {
+  const rows = sequenceStepsContainer.querySelectorAll(".sequence-step-row");
+  const steps = [];
+  rows.forEach((row) => {
+    const tool = row.querySelector(".sequence-tool-select")?.value || "";
+    const minutesRaw = row.querySelector(".sequence-minutes")?.value || "";
+    const minutes = Number.parseInt(minutesRaw, 10);
+    if (tool && Number.isFinite(minutes) && minutes > 0) {
+      steps.push({ tool, minutes });
+    }
+  });
+  return steps;
+}
+
+function renderSequenceStatus(sequence) {
+  const sequenceData = sequence || {};
+  state.sequenceRunning = !!sequenceData.running;
+  if (!sequenceData.running) {
+    sequenceStatus.textContent = `轮播状态：${sequenceData.message || "未启动"}`;
+  } else {
+    const cycleText = sequenceData.total_cycles
+      ? `第 ${sequenceData.current_cycle || 1}/${sequenceData.total_cycles} 轮`
+      : "运行中";
+    const stepText = sequenceData.current_step_label ? `，当前：${sequenceData.current_step_label}` : "";
+    sequenceStatus.textContent = `轮播状态：${cycleText}${stepText}`;
+  }
+
+  sequenceStartButton.disabled = state.sequenceRunning;
+  sequenceAddStepButton.disabled = state.sequenceRunning;
+  sequenceCyclesInput.disabled = state.sequenceRunning;
+  sequenceStepStopSelect.disabled = state.sequenceRunning;
+  sequenceStopButton.disabled = !state.sequenceRunning;
+  state.tools.forEach((tool) => updateToolCard(tool));
 }
 
 async function refreshStatus() {
@@ -313,6 +465,10 @@ async function refreshStatus() {
   renderDevices(data.devices);
   renderRunning(data.running);
   renderTools(data.tools);
+  state.sequenceTools = Array.isArray(data.sequence_tools) ? data.sequence_tools : [];
+  syncSequenceRowToolOptions();
+  ensureSequenceHasRows();
+  renderSequenceStatus(data.sequence || {});
 }
 
 async function settleRunningState(toolKey) {
@@ -323,6 +479,8 @@ async function settleRunningState(toolKey) {
     renderDevices(data.devices);
     renderRunning(data.running);
     renderTools(data.tools);
+    state.sequenceTools = Array.isArray(data.sequence_tools) ? data.sequence_tools : state.sequenceTools;
+    renderSequenceStatus(data.sequence || {});
     if (data.running.some((item) => item.key === toolKey)) {
       return true;
     }
@@ -356,6 +514,66 @@ stopButton.addEventListener("click", async () => {
     showBanner(`停止失败：${error.message}`, true);
   } finally {
     stopButton.disabled = false;
+  }
+});
+
+sequenceAddStepButton.addEventListener("click", () => {
+  createSequenceStepRow({ minutes: 60 });
+});
+
+sequenceStartButton.addEventListener("click", async () => {
+  const steps = getSequencePayloadSteps();
+  if (!steps.length) {
+    showBanner("请至少配置一个轮播步骤。", true);
+    return;
+  }
+
+  const cycles = Number.parseInt(sequenceCyclesInput.value, 10);
+  if (!Number.isFinite(cycles) || cycles < 1) {
+    showBanner("循环次数必须大于 0。", true);
+    return;
+  }
+
+  sequenceStartButton.disabled = true;
+  try {
+    const response = await fetch("/api/sequence/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        steps,
+        cycles,
+        step_stop_mode: sequenceStepStopSelect.value || "exit",
+      }),
+    });
+    const result = await response.json();
+    addLog(result.message);
+    showBanner(result.message, !result.ok);
+    await refreshStatus();
+  } catch (error) {
+    addLog(`轮播启动失败：${error.message}`);
+    showBanner(`轮播启动失败：${error.message}`, true);
+  } finally {
+    sequenceStartButton.disabled = false;
+  }
+});
+
+sequenceStopButton.addEventListener("click", async () => {
+  sequenceStopButton.disabled = true;
+  try {
+    const response = await fetch("/api/sequence/stop", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: sequenceStepStopSelect.value || "exit" }),
+    });
+    const result = await response.json();
+    addLog(result.message);
+    showBanner(result.message, !result.ok);
+    await refreshStatus();
+  } catch (error) {
+    addLog(`轮播停止失败：${error.message}`);
+    showBanner(`轮播停止失败：${error.message}`, true);
+  } finally {
+    sequenceStopButton.disabled = false;
   }
 });
 
